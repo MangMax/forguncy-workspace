@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { hasBatch, definitions } from "./src/batch.mjs";
+import { managed } from "./src/managed.mjs";
 import { cellUrl, json, safe } from "./workspace.mjs";
 
 export async function extension(ws, action, args, cell) {
@@ -12,6 +14,7 @@ export async function extension(ws, action, args, cell) {
     args,
     options: {
       library: string,
+      candidate: string,
       port: string,
       "expected-project": string,
       "replace-version": string,
@@ -24,6 +27,7 @@ export async function extension(ws, action, args, cell) {
   const spec = join(dir, "page-runtime.json");
   const catalog = safe(ws.cell, "extensions/assets.json");
   const { readExtensionAssets } = await import(cellUrl("extension-assets"));
+  if (o.candidate && action !== "build") throw Error("--candidate is only valid for build");
   if (action === "init") {
     if (await cell(["init-page-runtime", "--project", dir]))
       throw Error("Failed to scaffold extension");
@@ -36,7 +40,13 @@ export async function extension(ws, action, args, cell) {
     }
     return { dir, install: "npm install --prefix " + dir };
   }
+  const declared = hasBatch(ws.cell) && definitions(ws.cell).extensions?.[id];
   if (action === "build") {
+    if (declared || o.candidate || !fs.existsSync(spec)) {
+      const asset = readExtensionAssets(ws.cell).find((row) => row.libraryId === id);
+      if (asset?.ownership !== "managed") throw Error("No managed extension " + id);
+      return managed(ws.cell, asset, o.candidate);
+    }
     const metadata = JSON.parse(fs.readFileSync(spec));
     if (metadata.id !== id || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(metadata.version))
       throw Error("Invalid extension id/version");
@@ -78,6 +88,12 @@ export async function extension(ws, action, args, cell) {
   if (action !== "publish") throw Error("Use extension init, build or publish");
   const asset = readExtensionAssets(ws.cell).find((a) => a.libraryId === id);
   if (asset?.ownership !== "managed") throw Error("Build the managed extension first");
+  if (declared) {
+    const result = await managed(ws.cell, asset);
+    if (result.status !== "verified")
+      throw Error("Register and review the new version before publishing");
+  } else if (hasBatch(ws.cell) && !fs.existsSync(spec))
+    throw Error("Declare the managed source before publishing");
   if (!o.apply) return { preview: true, asset };
   if (!o.port || !o["expected-project"])
     throw Error("Publication requires --port and --expected-project");

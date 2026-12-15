@@ -22,7 +22,7 @@ export function route(text, files = [], project = false) {
     (/reactcelltype|fgc-cell|\.fgc-cell|单元格|格子|\bcell\b/.test(input) &&
       (evidence || /reactcelltype|fgc-cell/.test(input))) ||
     (evidence &&
-      /reactcelltype|fgc-cell|\.fgc\/cells\/|react\s*(页面|组件)|\bcell[s]?\//.test(
+      /reactcelltype|fgc-cell|fgc\.build\.json|批量内嵌|\.fgc\/cells\/|react\s*(页面|组件)|\bcell[s]?\//.test(
         input + " " + context,
       ))
   ) {

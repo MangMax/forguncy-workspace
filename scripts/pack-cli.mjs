@@ -110,7 +110,7 @@ const ENTRYPOINT = join(packageRoot, "cell-project", "src", "cli.ts");
 async function traceReachable() {
   const files = new Map();
   const externals = new Map();
-  const queue = [ENTRYPOINT, RUNTIME_ENTRY, ...["core", "dependency-resolver", "cell-compiler"].map(name => join(packageRoot, name, "src/index.ts"))];
+  const queue = [ENTRYPOINT, RUNTIME_ENTRY, ...(process.argv[4] === "--unified" ? [join(packageRoot, "cell-compiler/src/select-data.ts")] : []), ...["core", "dependency-resolver", "cell-compiler"].map(name => join(packageRoot, name, "src/index.ts"))];
 
   while (queue.length > 0) {
     const file = queue.shift();
@@ -268,13 +268,14 @@ try {
       await cp(join(middleware, file), join(staging, "middleware-project", file), { recursive: true });
     }
     await writeFile(join(staging, "middleware-project/package.json"), JSON.stringify({ type: "module", version }));
-    for (const file of ["cli.mjs", "workspace.mjs", "src/route.mjs", "extension.mjs", "SKILL.md", "package.json"]) {
+    for (const file of ["cli.mjs", "workspace.mjs", "src/route.mjs", "src/batch.mjs", "src/targets.mjs", "src/managed.mjs", "extension.mjs", "SKILL.md", "package.json"]) {
       await cp(join(packageRoot, "fgc-cli", file), join(staging, "fgc-cli", file));
     }
     await cp(join(packageRoot, "fgc-cli/README.md"), join(staging, "README.md"));
     Object.assign(bin, { fgc: "./fgc-cli/cli.mjs",
       "fgc-middleware": "./middleware-project/bin/fgc-middleware.mjs" });
     // Keep existing consumer imports resolvable in a clean npm install.
+    dependencies["esbuild"] = JSON.parse(await readFile(join(packageRoot, "fgc-cli/package.json"), "utf8")).devDependencies.esbuild;
     dependencies["fgc-cell"] = "0.1.0-preview.8";
   }
   await writeFile(join(staging, "package.json"), JSON.stringify({
@@ -285,7 +286,7 @@ try {
     } } : {}),
     version,
     type: "module",
-    exports: { "./runtime": "./runtime/src/cell.js", "./*": "./*" },
+    exports: { ...(unified ? { "./compiler": "./cell-compiler/src/index.js", "./extension-mappings": "./core/src/extension-mappings-config.js" } : {}), "./runtime": "./runtime/src/cell.js", "./*": "./*" },
     engines: { node: ">=24" },
     bin,
     dependencies,

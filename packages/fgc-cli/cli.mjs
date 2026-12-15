@@ -5,10 +5,12 @@ import { parseArgs } from "node:util";
 import { spawnSync } from "node:child_process";
 import { layout, manage, cellUrl, json, safe, here, version } from "./workspace.mjs";
 import { extension } from "./extension.mjs";
+import { hasBatch, definitions, context, extensionEntry } from "./src/batch.mjs";
+import { buildTargets } from "./src/targets.mjs";
 import { route } from "./src/route.mjs";
 
 const help = `FGC — Forguncy development tools
-  fgc init | doctor | upgrade [--dry-run] | migrate [--rollback] [--apply]
+  fgc init | doctor | upgrade [--dry-run] [--rollback] | migrate [--rollback] [--apply]
   fgc cell init [--name hello] | build | plan | sync --port <module> | ...fgc-cell commands
   fgc extension init | build | publish [--library id] [--apply --expected-project path --port module]
   fgc middleware init | import | dev | build | test | pack | inspect-deployment | sync | rollback
@@ -58,7 +60,7 @@ async function main([command, ...args]) {
       options: {
         json: flag,
         ...(command === "migrate" ? { rollback: flag, apply: flag } : {}),
-        ...(command === "upgrade" ? { "dry-run": flag } : {}),
+        ...(command === "upgrade" ? { "dry-run": flag, rollback: flag } : {}),
       },
     });
     const result = await manage(
@@ -67,6 +69,29 @@ async function main([command, ...args]) {
       command === "migrate" ? !!o.apply : command !== "doctor" && !o["dry-run"],
       o.rollback,
     );
+    if (command === "doctor" && hasBatch(ws.cell)) {
+      try {
+        const spec = definitions(ws.cell);
+        const ctx = await context(ws.cell, spec);
+        for (const [id, o] of Object.entries(spec.targets)) {
+          if (o.kind === "extension") {
+            extensionEntry(ctx, o);
+            continue;
+          }
+          if (o.kind === "registered" && o.reason?.trim() && !o.entry) continue;
+          if (
+            !["source", "shared"].includes(o.kind) ||
+            !o.entry ||
+            !fs.existsSync(safe(ws.cell, o.entry))
+          )
+            result.issues.push("Invalid batch target " + id);
+        }
+        result.batchTargets = Object.keys(spec.targets).length;
+      } catch (e) {
+        result.issues.push(e.message);
+      }
+      result.ok = !result.issues.length;
+    }
     if (result.ok === false) process.exitCode = 1;
     return emit(result);
   }
@@ -100,6 +125,11 @@ async function main([command, ...args]) {
     return;
   }
   if (command === "extension") return emit(await extension(ws, action, args, cell));
+  if (hasBatch(ws.cell)) {
+    if (action === "build") return buildTargets(ws.cell, args);
+    if (["sync", "plan", "init"].includes(action))
+      throw Error("Batch targets are build-only. Do not sync or edit legacy entries.");
+  }
   if (action !== "init" || basename(ws.cell) === ".fgc-cell") {
     if (
       action === "build" &&
