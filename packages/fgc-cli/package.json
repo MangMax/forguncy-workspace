@@ -1,9 +1,12 @@
 {
   "name": "@forguncy-react-workspace/fgc-cli",
-  "version": "0.1.0-preview.9",
+  "version": "0.1.0-preview.10",
   "private": true,
   "type": "module",
   "bin": {
     "fgc": "./cli.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

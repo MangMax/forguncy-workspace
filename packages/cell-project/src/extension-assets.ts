@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isExtensionGlobalName, isExtensionLibraryId } from "@forguncy-react-workspace/core";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 interface ExtensionIdentity {
   readonly libraryId: string;
@@ -85,7 +85,23 @@ function verifySource(directory: string, source: string): void {
   }
 }
 
-function verifyZip(
+/** Build an isolated candidate. The registered archive is never an output path. */
+export function packExtensionCandidate(
+  manifest: Record<string, unknown>,
+  bundle: string,
+  types: string,
+) {
+  return zipSync(
+    {
+      "manifest.json": Buffer.from(JSON.stringify(manifest)),
+      "bundle.js": Buffer.from(bundle),
+      "types.d.ts": Buffer.from(types),
+    },
+    { mtime: new Date(2000, 0, 1), level: 9 },
+  );
+}
+
+export function verifyZip(
   directory: string,
   zip: string,
   sha256: string,
@@ -127,10 +143,7 @@ function verifyZip(
     if (!record(manifest) || manifest.id !== libraryId || manifest.version !== version) {
       throw new Error(`manifest.json must declare id ${libraryId} and version ${version}`);
     }
-    if (
-      typeof manifest.globalName !== "string" ||
-      !isExtensionGlobalName(manifest.globalName)
-    ) {
+    if (typeof manifest.globalName !== "string" || !isExtensionGlobalName(manifest.globalName)) {
       throw new Error("manifest.json globalName must be a JavaScript identifier");
     }
     return {

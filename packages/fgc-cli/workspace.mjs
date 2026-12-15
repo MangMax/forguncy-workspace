@@ -132,7 +132,8 @@ export async function manage(ws, action, apply = false, rollback = false) {
     );
     planned.set(indexFile, Buffer.from("{}\n"));
   }
-  const backup = safe(root, journal);
+  const record = action === "upgrade" ? ".fgc/migrations/upgrade-" + version + ".json" : journal;
+  const backup = safe(root, record);
   const changes = [];
   for (const dir of dirs)
     if (stats(dir) && !stats(dir).isDirectory()) throw Error("Not a directory: " + dir);
@@ -220,14 +221,14 @@ export async function manage(ws, action, apply = false, rollback = false) {
     throw Error("Migration exists. Use upgrade or roll back first.");
   if (state && action !== "upgrade")
     throw Error("Use fgc upgrade to repair or update the workspace.");
-  if (action === "migrate") {
+  if (action === "migrate" || action === "upgrade") {
     const existing = new Set();
-    for (const key of [...planned.keys(), journal])
+    for (const key of [...planned.keys(), record])
       for (let dir = dirname(safe(root, key)); dir !== root; dir = dirname(dir))
         if (stats(dir)) existing.add(relative(root, dir));
     store(
       root,
-      journal,
+      record,
       json({
         schema: 1,
         dirs: missing.map((d) => relative(root, d)),
