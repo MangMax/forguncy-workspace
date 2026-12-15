@@ -8,6 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "fgc": "node packages/fgc-cli/cli.mjs",
+    "pack:fgc": "node scripts/pack-fgc.mjs",
+    "test:fgc": "node --test packages/fgc-cli/*.test.mjs packages/middleware-project/*.test.mjs",
     "check": "vp check",
     "test": "vp test",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"

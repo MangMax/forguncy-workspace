@@ -1,0 +1,118 @@
+name: Release fgc-cli
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version in packages/fgc-cli/package.json
+        required: true
+        type: string
+      action:
+        type: choice
+        description: Prepare for testing or submit the tested SHA-256 to npm
+        options: [prepare, stage]
+        default: prepare
+      sha256:
+        description: SHA-256 of the candidate tested on an isolated Forguncy host (stage only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fgc-cli-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'MangMax/forguncy-workspace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      artifact: ${{ steps.build.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: voidzero-dev/setup-vp@v1.17.0
+        with:
+          node-version: "24"
+          run-install: |
+            - args: ['--frozen-lockfile']
+      - name: Check version and release mode
+        env:
+          VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.action }}
+          TESTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]]
+          test "$VERSION" = "$(node -p "require('./packages/fgc-cli/package.json').version")"
+          if [[ "$MODE" == stage ]]; then
+            [[ "$TESTED" =~ ^[a-fA-F0-9]{64}$ ]]
+            # Initial submission was made outside Actions. Never resubmit it.
+            test "$VERSION" != 0.1.0-preview.9
+          fi
+      - run: vp run typecheck
+      - run: vp test --run
+      - name: Pack and verify the candidate
+        id: build
+        env:
+          VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.action }}
+          TESTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          node scripts/pack-fgc.mjs "$RUNNER_TEMP/release"
+          artifact="fgc-cli-$VERSION.tgz"
+          file="$RUNNER_TEMP/release/$artifact"
+          digest=$(sha256sum "$file" | cut -d' ' -f1)
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$artifact SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$MODE" == stage ]]; then test "$digest" = "${TESTED,,}"; fi
+          app=$(mktemp -d)
+          (cd "$app" && npm init -y >/dev/null && npm install "$file" --cache "$RUNNER_TEMP/npm-clean" --ignore-scripts --no-audit --no-fund)
+          node scripts/verify-fgc.mjs "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/release/${{ steps.build.outputs.artifact }}
+          if-no-files-found: error
+
+  stage:
+    needs: prepare
+    if: inputs.action == 'stage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate
+      - name: Submit the verified tarball for npm approval
+        env:
+          VERSION: ${{ inputs.version }}
+          FILE: ${{ needs.prepare.outputs.artifact }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          echo "$DIGEST  $FILE" | sha256sum --check
+          tar -xOf "$FILE" package/package.json | jq -e --arg v "$VERSION" '
+            .name == "fgc-cli" and .version == $v and
+            .repository.url == "git+https://github.com/MangMax/forguncy-workspace.git" and
+            (.bin | keys) == ["fgc","fgc-cell","fgc-middleware"]'
+          curl --fail --silent --show-error https://registry.npmjs.org/fgc-cli |
+            jq -e --arg v "$VERSION" '.versions | has($v) | not'
+          npm install --global npm@11.20.0 --ignore-scripts --no-audit --no-fund
+          tag=latest
+          if [[ "$VERSION" == *-preview.* ]]; then tag=preview; fi
+          npm stage publish "./$FILE" --access public --tag "$tag" --ignore-scripts

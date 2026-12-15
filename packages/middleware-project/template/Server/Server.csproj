@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>__ASSEMBLY__</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ForguncyBinPath Condition="'$(ForguncyBinPath)' == ''">$(ProgramFiles)\Forguncy 12\Website\bin</ForguncyBinPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="GrapeCity.Forguncy.ServerApi">
+      <HintPath>$(ForguncyBinPath)/GrapeCity.Forguncy.ServerApi.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckForguncy" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ForguncyBinPath)/GrapeCity.Forguncy.ServerApi.dll')" Text="Set ForguncyBinPath to the Forguncy 12 Website/bin directory." />
+  </Target>
+</Project>
