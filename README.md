@@ -1,9 +1,29 @@
-# Forguncy React Workspace
+# FGC · Forguncy Workspace
 
-面向**活字格 ReactCellType** 的 React / TypeScript / Vite+ 工程化工具链。
+活字格通用开发工具链，覆盖 React 单元格、前端扩展、.NET 服务端中间件和官方设计器协作。
 
 > **活字格负责“应用”，React 负责“单元格内的局部 UI”。**
 > Forguncy owns the application. React owns the island.
+
+[统一开发工具 fgc-cli](packages/fgc-cli/README.md) 整合 Cell、前端扩展、服务端中间件和 using-fgc 项目入口。使用 `pnpm run fgc --help` 和 `pnpm run pack:fgc`。本地开发通过 CLI 运行，设计器通过活字格官方 MCP 连接。以下保留原有 Cell 工具与工程链接。
+
+## 统一工具开发与发布验收
+
+- 使用 Node.js 24+ 和仓库指定的 pnpm。运行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test:fgc` 和 `pnpm run test --run`。在隔离工作区的 examples/consumer-project 先执行 `pnpm record`，再执行 `pnpm build`。
+- 发布版本由 [统一入口清单](packages/fgc-cli/package.json) 指定。两个内部工作区均设为 private。运行 `pnpm run pack:fgc` 在 .fgc/release 生成 fgc-cli 候选包，沿用 Cell 编译器和运行时的打包过程。旧包的打包入口仅用于兼容验证。
+- 在全新临时目录初始化 npm 项目，用空缓存安装候选 tgz。回到仓库执行 `node scripts/verify-fgc.mjs <临时安装目录>`，检查分发内容、新旧命令、Skill 路由、项目迁移和回退。另核对 tar 文件、模板、运行时导入和受信任客户端的项目级 Skill 发现结果。
+- 在隔离工程验证扩展构建、真实活字格服务端中间件加载和回退。通过官方设计器 MCP 确认唯一授权的工程全路径及保存状态，完成同步、回读和生成页面验证。缺少隔离端点时停止写入，不能借用业务工程。
+- 全部验收通过且具备发布授权后才可将已核验的同一 tgz 发布至公共 npm。预览版使用 preview 标签。禁止重复发布或另发中间件包。读取公共版本及 dist.integrity，与候选包 SHA-512 比较，重新从空缓存安装指定版本并重复验收。
+
+### GitHub Actions 与 npm
+
+[Release fgc-cli](.github/workflows/publish-fgc.yml) 仅接受 `MangMax/forguncy-workspace` 的 main 分支手动触发。首次发布的 [0.1.0-preview.9](https://www.npmjs.com/package/fgc-cli/v/0.1.0-preview.9) 已在工作流外完成，禁止重新提交。后续发行按以下顺序执行。
+
+1. 将工作流与相关工具源码通过 PR 合并到 main。在 GitHub 建立名为 `npm` 的 Environment，仅允许 main，按仓库权限配置审批人。
+2. 在 npm 的 fgc-cli 包设置进入 Trusted Publisher，选择 GitHub Actions，填写用户 `MangMax`、仓库 `forguncy-workspace`、文件名 `publish-fgc.yml`、环境 `npm`。只保留提交审核的权限。无需保存 npm 令牌。参见 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)。
+3. 更新 packages/fgc-cli/package.json 的版本并合并。从 Actions 选择 Release fgc-cli，选择 main、`prepare`，输入完全一致的版本号。下载 candidate 压缩包，解压出 tgz，核对运行摘要的 SHA-256。在隔离环境对该 tgz 执行安装、Skill、设计器同步、页面和服务端验收。
+4. 验收通过后，以同一版本和该 tgz 的 SHA-256 再运行 `stage`。若重新打包的字节发生变化，回到 prepare 重新验收。仅提交审核的作业使用 OIDC。预览版使用 preview，正式版使用 latest。
+5. 在 npm 的 Staged Packages 核对摘要再批准。等待公开后用 `npm view fgc-cli@<版本> dist.integrity --registry=https://registry.npmjs.org/` 核对 SHA-512，空缓存安装指定版本，重跑 `node scripts/verify-fgc.mjs <临时安装目录>`。若审核仍在进行，先检查 npm 状态，避免重复提交。参见 [npm stage](https://docs.npmjs.com/cli/v11/commands/npm-stage/)。
 
 ## 现在能做什么
 

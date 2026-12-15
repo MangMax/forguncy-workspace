@@ -453,6 +453,15 @@ function requireValueProject(options: ParsedArguments["options"]): string {
   return typeof value === "string" ? value : process.cwd();
 }
 
+export function cellStarter() {
+  const source = 'export function App() {\n  return <p>你好，活字格</p>;\n}\n';
+  const config = {
+    runtime: { forguncyVersion: "12.0.102", projectAlias: "hello" },
+    cells: { hello: { entry: "./App.tsx", target: { pageName: "首页", cell: "B2" } } },
+  };
+  return { source, config };
+}
+
 async function runInit(options: ParsedArguments["options"]): Promise<number> {
   const project = resolve(requireValueProject(options));
   await mkdir(project, { recursive: true });
@@ -461,17 +470,13 @@ async function runInit(options: ParsedArguments["options"]): Promise<number> {
     throw new UsageError("A Cell project already exists here. Use its configuration.");
   }
   const entry = resolve(project, "App.tsx");
-  const source = 'export function App() {\n  return <p>你好，活字格</p>;\n}\n';
+  const { source, config } = cellStarter();
   try {
     await writeFile(entry, source, { flag: "wx" });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     if (await readFile(entry, "utf8") !== source) throw new UsageError("App.tsx already exists; choose a new project directory.");
   }
-  const config = {
-    runtime: { forguncyVersion: "12.0.102", projectAlias: "hello" },
-    cells: { hello: { entry: "./App.tsx", target: { pageName: "首页", cell: "B2" } } },
-  };
   await writeFile(resolve(project, "forguncy.config.mjs"), `export default ${JSON.stringify(config, null, 2)};\n`, { flag: "wx" });
   process.stdout.write(`Initialized ${project}. Set the target page and cell in forguncy.config.mjs before sync.\n`);
   return 0;

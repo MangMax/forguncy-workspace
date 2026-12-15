@@ -1,0 +1,27 @@
+{
+  "name": "fgc-middleware",
+  "version": "0.1.0",
+  "description": "Scaffold, build and deploy Forguncy .NET middleware",
+  "bin": {
+    "fgc-middleware": "./bin/fgc-middleware.mjs"
+  },
+  "files": [
+    "bin/fgc-middleware.mjs",
+    "src/project.mjs",
+    "src/deployment.mjs",
+    "skills/using-forguncy-middleware/SKILL.md",
+    "template/Server/Injector.cs",
+    "template/Server/RequestMiddleware.cs",
+    "template/Server/Server.csproj",
+    "template/Tests/Program.cs",
+    "template/Tests/Tests.csproj"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "private": true
+}

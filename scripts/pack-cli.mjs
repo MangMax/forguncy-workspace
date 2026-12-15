@@ -245,15 +245,49 @@ try {
       getCurrentDirectory: () => repository, getCanonicalFileName: name => name, getNewLine: () => "\n",
     }));
   }
-  await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
-  await writeFile(join(staging, "skills", "specialists.json"), JSON.stringify(await specialistFiles()));
+  const unified = process.argv[4] === "--unified";
+  if (unified) {
+    const files = spawnSync("git", ["ls-files", "-z", "--", "skills"], { cwd: repository, encoding: "utf8" });
+    if (files.status !== 0) throw new Error("Cannot identify distributable Skill resources");
+    for (const file of files.stdout.split("\0").filter(Boolean)) {
+      await cp(join(repository, file), join(staging, file));
+    }
+  } else {
+    await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
+  }
+  const specialists = await specialistFiles();
+  if (unified) {
+    for (const path of Object.keys(specialists)) if (path.includes("/evals/")) delete specialists[path];
+  }
+  await writeFile(join(staging, "skills", "specialists.json"), JSON.stringify(specialists));
+  const bin = { "fgc-cell": "./cell-project/src/cli.js" };
+  if (unified) {
+    const middleware = join(packageRoot, "middleware-project");
+    const meta = JSON.parse(await readFile(join(middleware, "package.json"), "utf8"));
+    for (const file of meta.files) {
+      await cp(join(middleware, file), join(staging, "middleware-project", file), { recursive: true });
+    }
+    await writeFile(join(staging, "middleware-project/package.json"), JSON.stringify({ type: "module", version }));
+    for (const file of ["cli.mjs", "workspace.mjs", "src/route.mjs", "extension.mjs", "SKILL.md", "package.json"]) {
+      await cp(join(packageRoot, "fgc-cli", file), join(staging, "fgc-cli", file));
+    }
+    await cp(join(packageRoot, "fgc-cli/README.md"), join(staging, "README.md"));
+    Object.assign(bin, { fgc: "./fgc-cli/cli.mjs",
+      "fgc-middleware": "./middleware-project/bin/fgc-middleware.mjs" });
+    // Keep existing consumer imports resolvable in a clean npm install.
+    dependencies["fgc-cell"] = "0.1.0-preview.8";
+  }
   await writeFile(join(staging, "package.json"), JSON.stringify({
-    name: "fgc-cell",
+    name: unified ? "fgc-cli" : "fgc-cell",
+    ...(unified ? { repository: {
+      type: "git",
+      url: "git+https://github.com/MangMax/forguncy-workspace.git",
+    } } : {}),
     version,
     type: "module",
     exports: { "./runtime": "./runtime/src/cell.js", "./*": "./*" },
     engines: { node: ">=24" },
-    bin: { "fgc-cell": "./cell-project/src/cli.js" },
+    bin,
     dependencies,
   }, null, 2) + "\n");
   await mkdir(output, { recursive: true });

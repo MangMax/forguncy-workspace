@@ -357,6 +357,8 @@ importers:
         specifier: 21.0.4
         version: 21.0.4
 
+  packages/fgc-cli: {}
+
   packages/mcp-sync:
     dependencies:
       '@forguncy-react-workspace/cell-compiler':
@@ -365,6 +367,8 @@ importers:
       '@forguncy-react-workspace/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/middleware-project: {}
 
   packages/runtime:
     dependencies:
