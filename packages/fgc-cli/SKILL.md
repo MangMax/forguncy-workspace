@@ -12,6 +12,7 @@ description: 自动处理活字格 Forguncy 工程的 React 单元格、前端�
 | 目标与文件 | 需要读取的资料 |
 | --- | --- |
 | ReactCellType、单元格、App.tsx、cells | using-forguncy-react。涉及依赖、锁或选型再读 forguncy-react-dependency-selection |
+| 新建或更新页面、首屏和切换速度 | 默认看构建报告的 pageLoad，读取 using-forguncy-react/references/page-load-performance.md。对大格位、重复实现和母版检查首个业务请求与数据可用时间，预编译时再读 forguncy-frontend-library |
 | manifest、globalName、前端扩展 ZIP | forguncy-frontend-library。登记、发布或回读再读 using-forguncy-react/references/extension-assets.md |
 | .NET 中间件、MiddlewareInjector、CustomApi | using-forguncy-middleware。按创建、测试、部署预演、同步回读、回退分开执行 |
 | 原生页面、母版、权限、数据表、服务端命令 | host。仅处理宿主职责，不引入新的 React 路由、身份或全局数据源 |

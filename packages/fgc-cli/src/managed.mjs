@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Script } from "node:vm";
 import { safe, cellUrl } from "../workspace.mjs";
+import { pageBundle } from "./pages.mjs";
 import { hasBatch, definitions, context, compile, sha, storeBytes } from "./batch.mjs";
 
 async function fromDirectory(root, dir) {
@@ -30,11 +31,20 @@ async function fromDirectory(root, dir) {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
-export async function managed(root, asset, candidate) {
-  const { verifyZip, packExtensionCandidate } = await import(cellUrl("extension-assets"));
-  const spec = hasBatch(root) ? definitions(root) : null;
+export function pageAsset(ctx, id) {
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(id)) throw Error("Invalid page runtime id " + id);
+  const existing = ctx.catalog.find(row => row.libraryId.toLowerCase() === id);
+  if (existing && (existing.ownership !== "managed" || existing.libraryId !== id))
+    throw Error("Cannot replace another extension " + id);
+  return existing ?? { libraryId: id, globalName: ctx.spec.extensions[id].global };
+}
+
+export async function managed(root, asset, candidate, ctx) {
+  const { verifyZip, packExtensionCandidate, exactExtensionVersion } = await import(cellUrl("extension-assets"));
+  const spec = ctx?.spec ?? (hasBatch(root) ? definitions(root) : null);
   const recipe = spec?.extensions?.[asset.libraryId];
   let bytes;
+  let details;
   let version = asset.version;
   if (candidate) {
     const path = safe(root, candidate);
@@ -43,6 +53,17 @@ export async function managed(root, asset, candidate) {
     if (!relative(safe(root, "extensions"), path).startsWith(".."))
       throw Error("Candidate must be outside the registered extensions directory");
     bytes = fs.readFileSync(path);
+  } else if (recipe && Object.hasOwn(recipe, "pages")) {
+    if (recipe.directory || recipe.entry) throw Error("Choose one extension input");
+    version = recipe.version;
+    if (typeof version !== "string" || !exactExtensionVersion.test(version))
+      throw Error("Expected exact extension version");
+    const id = asset.libraryId;
+    const globalName = recipe.global ?? asset.globalName;
+    const manifest = { schemaVersion: 1, id, globalName, version, name: recipe.name ?? id, description: recipe.description ?? id };
+    const { bundle, types, adapters, implementations } = await pageBundle(ctx ?? await context(root, spec), manifest, recipe.pages);
+    bytes = packExtensionCandidate(manifest, bundle, types);
+    details = { adapters, implementations, bundleBytes: Buffer.byteLength(bundle) };
   } else if (recipe?.directory) {
     if (recipe.entry) throw Error("Choose one extension input");
     version = recipe.version;
@@ -115,7 +136,8 @@ export async function managed(root, asset, candidate) {
     );
   }
   return {
-    input: candidate ? "archive" : recipe.directory ? "directory" : "source",
+    input: candidate ? "archive" : details ? "pages" : recipe.directory ? "directory" : "source",
+    ...details,
     libraryId: asset.libraryId,
     version,
     status: version === asset.version ? "verified" : "candidate",

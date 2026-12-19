@@ -15,6 +15,8 @@ test("natural language routes only relevant guides once", () => {
   for (const [request, files, project, expected] of [
     ["活字格单元格怎么选择依赖", [], false, ["cell"]],
     ["打包前端扩展", [], true, ["extension"]],
+    ["优化所有页面加载速度", [], true, ["cell", "extension"]],
+    ["普通 React 首屏慢", [], true, []],
     ["核对登录失效", [".fgc-middleware/Server/A.cs"], false, ["middleware"]],
     ["修改母版权限", [], true, ["host"]],
     ["把共享图表打包给两个单元格并接入认证中间件", [], true, ["cell", "extension", "middleware"]],
