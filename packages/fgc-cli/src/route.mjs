@@ -18,6 +18,10 @@ export function route(text, files = [], project = false) {
     domains.add(name);
     for (const rule of rules) guides.add(rule);
   };
+  if (evidence && /首屏|加载速度|加载慢|页面.{0,8}(慢|性能|预编译)|重复编译|薄入口|page[- ]load|slow navigation|page runtime/.test(input)) {
+    add("cell", "using-forguncy-react");
+    add("extension", "forguncy-frontend-library");
+  }
   if (
     (/reactcelltype|fgc-cell|\.fgc-cell|单元格|格子|\bcell\b/.test(input) &&
       (evidence || /reactcelltype|fgc-cell/.test(input))) ||

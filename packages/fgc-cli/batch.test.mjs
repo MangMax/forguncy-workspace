@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 
 import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
 import { layout, manage, here } from "./workspace.mjs";
 import { sha } from "./src/batch.mjs";
 
@@ -72,6 +73,11 @@ test("shared entry renders distinct props, preserves registered targets and chec
   const first = build();
   assert.equal(first.status, 0, first.stderr);
   const { compiled, registered, cells, manifest } = JSON.parse(first.stdout);
+  const cost = JSON.parse(first.stdout).pageLoad;
+  assert.deepEqual(cost.repeated, [["a", "b"]]);
+  assert.equal(cost.mounts, 2);
+  assert.equal(cost.inlineBytes, cells[0].artifact.bytes + cells[1].artifact.bytes);
+  assert.equal(JSON.parse(fs.readFileSync(join(dir, manifest.file))).pageLoad, undefined);
   assert.deepEqual([compiled, registered], [2, 1]);
   assert.equal(sha(fs.readFileSync(join(dir, manifest.file))), manifest.sha256);
   assert.equal(build().stdout, first.stdout);
@@ -90,6 +96,108 @@ test("shared entry renders distinct props, preserves registered targets and chec
   assert.match(next.stdout, /readback mismatch/);
   assert.match(next.stdout, /Digest mismatch/);
   assert.match(next.stdout, /Missing inline replacement/);
+});
+test("page candidates share definitions but isolate props, hooks, styles and registration", (t) => {
+  const { dir, save, spec, run, build } = fixture(t);
+  const { unzipSync } = createRequire(new URL("../cell-project/package.json", import.meta.url))("fflate");
+  const id = "demo-pages";
+  const recipe = { global: "DemoPages", version: "1.0.0", pages: { First: "a", Second: "b" } };
+  spec.extensions = { [id]: recipe };
+  spec.profiles.desktop.css = ["ui.css"];
+  save("ui.css", ".demo{color:red}");
+  save("ui.jsx", "globalThis.start(); export function App(props){return <div title='antd'>{props.mode}</div>}");
+  const original = build();
+  assert.equal(original.status, 0, original.stderr);
+  const compile = () => {
+    save("fgc.build.json", spec);
+    return run("extension", "build", "--library", id);
+  };
+  const first = compile();
+  assert.equal(first.status, 0, first.stderr);
+  const result = JSON.parse(first.stdout);
+  assert.equal(result.status, "candidate");
+  assert.equal(result.implementations, 1);
+  assert.equal(result.adapters.length, 2);
+  assert.equal(JSON.parse(original.stdout).pageRuntimes[0].artifact.sha256, result.artifact.sha256);
+  assert.equal(compile().stdout, first.stdout);
+  assert.equal(build().stdout, original.stdout);
+  assert.ok(!fs.existsSync(join(dir, "extensions/assets.json")));
+  const zip = fs.readFileSync(join(dir, result.artifact.file));
+  const bundle = Buffer.from(unzipSync(zip)["bundle.js"]).toString();
+  assert.equal(Buffer.byteLength(bundle), result.bundleBytes);
+  const host = {};
+  runInNewContext(bundle, host);
+  runInNewContext(bundle, host);
+  assert.throws(() => runInNewContext(bundle, { DemoPages: { version: "1.0.0" } }), /conflict/);
+  assert.throws(() => host.DemoPages.render("constructor"), /Unknown page/);
+  const cleanups = [];
+  const styles = [];
+  let starts = 0;
+  host.start = () => { starts++; };
+  host.React = {
+    createElement: (type, props) => ({ type, props }),
+    useState: init => [init()],
+    useLayoutEffect: init => cleanups.push(init()),
+  };
+  host.document = {
+    getElementById: id => styles.find(style => style.id === id),
+    createElement: () => ({ remove() { styles.splice(styles.indexOf(this), 1); } }),
+    head: { appendChild: style => styles.push(style) },
+  };
+  const click = () => {};
+  for (const { id: target, artifact, declaration } of result.adapters) {
+    const code = fs.readFileSync(join(dir, artifact.file), "utf8");
+    assert.ok(artifact.bytes < 128);
+    const mount = runInNewContext(code + ";App", host)({ mode: "original", click });
+    const view = mount.type(mount.props);
+    assert.equal(view.props.click, click);
+    assert.equal(view.props.mode, target === "b" ? "b" : "original");
+    spec.targets[target] = { ...declaration, runtime: spec.targets[target] };
+  }
+  assert.equal(starts, 2);
+  assert.equal(styles.length, 1);
+  cleanups[0]();
+  assert.equal(styles.length, 1);
+  cleanups[1]();
+  assert.equal(styles.length, 0);
+  save("extensions/pages.zip", zip);
+  save("extensions/build.json", recipe);
+  save("extensions/assets.json", { assets: [{ libraryId: id, ownership: "managed", version: recipe.version, source: "build.json", zip: "pages.zip", sha256: sha(zip) }] });
+  spec.libraries = { [id]: { version: recipe.version, global: recipe.global } };
+  const switched = JSON.parse(build().stdout);
+  assert.ok(switched.ok);
+  assert.deepEqual(switched.pageLoad.repeated, []);
+  assert.deepEqual(switched.cells[1].artifact.file, result.adapters[1].artifact.file);
+  assert.equal(JSON.parse(compile().stdout).status, "verified");
+  spec.targets.b.runtime.props.mode = "changed";
+  assert.match(compile().stderr, /Version collision/);
+  assert.equal(build().status, 1);
+  recipe.version = "1.0.1";
+  assert.equal(JSON.parse(compile().stdout).status, "candidate");
+  assert.match(build().stdout, /Register and review/);
+  assert.deepEqual(fs.readFileSync(join(dir, "extensions/pages.zip")), zip);
+});
+test("page candidates refuse mixed platforms, wrapper-local APIs and missing targets", (t) => {
+  const { save, spec, run } = fixture(t);
+  const recipe = { global: "DemoPages", version: "1.0.0", pages: { First: "a", Second: "b" } };
+  spec.extensions = { pages: recipe };
+  const reject = pattern => {
+    save("fgc.build.json", spec);
+    const command = run("extension", "build", "--library", "pages");
+    assert.equal(command.status, 1);
+    assert.match(command.stderr, pattern);
+  };
+  spec.targets.b.platform = "mobile";
+  reject(/different platforms/);
+  delete spec.targets.b.platform;
+  recipe.pages.Second = "c";
+  reject(/Not a source target/);
+  recipe.pages.Second = "b";
+  spec.extensions.other = { ...recipe };
+  reject(/Global already in use/);
+  delete spec.extensions.other;
+  save("ui.jsx", "export function App(){return useDataSource('table')}");
+  reject(/host adapter/);
 });
 test("batch refuses cross-platform, missing decisions, retired loaders, and incomplete coverage", (t) => {
   const { save, build, spec, run } = fixture(t);

@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { safe, json } from "../workspace.mjs";
+import { safe, json, cellUrl } from "../workspace.mjs";
 import { definitions, context, renderCell, sha, storeBytes } from "./batch.mjs";
+import { managed, pageAsset } from "./managed.mjs";
 
 export function auditAssets(root, spec, ids) {
   return Object.entries(spec.assets ?? {}).map(([id, asset]) => {
@@ -58,6 +59,8 @@ export async function buildTargets(root, args) {
   if (!config?.cells || !Object.keys(config.cells).length)
     throw Error("Missing configured targets");
   const ctx = await context(root, spec);
+  const { analyzePageLoad, formatPageLoad } = await import(cellUrl("page-load"));
+  const mounts = [];
   const cells = [],
     seen = new Set(),
     built = new Set();
@@ -78,7 +81,9 @@ export async function buildTargets(root, args) {
       }
       if (!["source", "shared", "extension"].includes(item?.kind))
         throw Error("Missing explicit source, shared, extension or registered declaration");
-      const artifact = await renderCell(ctx, item);
+      let implementation;
+      const artifact = await renderCell(ctx, item, (hash) => { implementation = hash; });
+      mounts.push({ id, bytes: artifact.bytes, implementation });
       cells.push({ id, target, status: "compiled", kind: item.kind, artifact });
       built.add(id);
     } catch (e) {
@@ -86,7 +91,21 @@ export async function buildTargets(root, args) {
     }
   }
   const assets = auditAssets(root, spec, built);
-  const rejected = [...cells, ...assets].filter((row) => row.status === "rejected").length;
+  const pageRuntimes = [];
+  for (const [id, recipe] of Object.entries(spec.extensions ?? {})) {
+    if (!recipe || !Object.hasOwn(recipe, "pages")) continue;
+    try {
+      const result = await managed(root, pageAsset(ctx, id), undefined, ctx);
+      if (result.status === "candidate" && Object.values(spec.targets).some(item =>
+        item?.kind === "extension" && item.library === id))
+        throw Error("Register and review the page runtime before switching " + id);
+      pageRuntimes.push({ id, ...result });
+    } catch (error) {
+      pageRuntimes.push({ id, status: "rejected", reason: error.message });
+    }
+  }
+  const rows = [...cells, ...assets, ...pageRuntimes];
+  const rejected = rows.filter((row) => row.status === "rejected").length;
   const report = {
     schema: 1,
     ok: !rejected,
@@ -95,11 +114,14 @@ export async function buildTargets(root, args) {
     rejected,
     cells,
     assets,
+    ...(pageRuntimes.length ? { pageRuntimes } : {}),
   };
   const manifest = storeBytes(root, json(report), ".json");
-  if (values.json) console.log(json({ ...report, manifest }));
+  const pageLoad = analyzePageLoad(mounts);
+  if (values.json) console.log(json({ ...report, manifest, pageLoad }));
   else {
-    for (const row of [...cells, ...assets])
+    console.log(formatPageLoad(pageLoad));
+    for (const row of rows)
       console.log(row.id, row.status, row.reason ?? row.artifact?.file ?? "");
     console.log(
       "compiled",

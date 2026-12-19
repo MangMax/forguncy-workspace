@@ -27,6 +27,14 @@ npx fgc middleware pack
 
 设计器页面、母版、命令、权限、扩展管理及工程生成使用官方活字格 MCP。先 `fgc designer inspect --expected-project <绝对路径> --json` 核对工程和未保存状态。用可信端口模块 `fgc cell sync --port ./port.mjs` 或 `fgc extension publish --apply --port ./port.mjs --expected-project <绝对路径>`，模块相对 Cell 配置目录，导出 port，提供官方客户端对应的工程检查、读写及保存方法。扩展内容变化先升级版本。发布预演只检查本地清单。真实页面仍须另行运行验证。
 
+## 页面加载
+
+`fgc cell build --json` 默认返回 `pageLoad`。查看格内代码总字节数、大格位和重复实现，按实际挂载的母版、页面和首次可用数据复测。32 KiB 只提示排查，部署预算和退出码保持原规则。新项目的 `fgc extension init` 模板在渲染对应页面时才执行该页模块。
+
+已有声明式项目可在 `fgc.build.json` 的 `extensions` 添加 `"sales-pages":{"global":"SalesPages","version":"1.0.0","pages":{"List":"list","Detail":"detail"}}`。运行 `fgc extension build --library sales-pages`，为同平台的 list、detail 格位生成本地 ZIP 候选和各自薄入口。原格位保持可构建，原资产登记不变。相同实现只打包一次，页面参数和事件分别传递。切换和回退见应用内 `.fgc/skills/using-forguncy-react/references/page-load-performance.md`。
+
+声明 pages 后，普通 `fgc cell build` 也会构建这些候选，JSON 报告见 `pageRuntimes`。已切换的入口必须和登记包保持一致。更新时先单独执行扩展构建，完成审查和登记再做整批构建。
+
 ## 声明式批量构建
 
 在 doctor 报告的 Cell 目录中，将 `fgc.build.json` 与 `forguncy.config.mjs` 并排存放。保留原配置中的每个 `cells[id].target` 页面和格位，按相同 id 声明构建方式。以下示例复用源码，单独登记由宿主维护的格位。

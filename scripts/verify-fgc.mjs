@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 const installation = resolve(process.argv[2] ?? ".");
 const pkg = join(installation, "node_modules/fgc-cli");
 const read = (path) => fs.readFileSync(path, "utf8");
@@ -51,6 +52,7 @@ try {
   assert.deepEqual(json("upgrade").changes, []);
   for (const [request, expected] of [
     ["新增一个单元格并选择依赖", ["cell"]],
+    ["优化页面加载速度", ["cell", "extension"]],
     ["构建前端扩展", ["extension"]],
     ["检查中间件部署", ["middleware"]],
     ["核对母版权限", ["host"]],
@@ -59,8 +61,40 @@ try {
   ])
     assert.deepEqual(json("route", request).domains, expected);
   run("cell", "init", "--name", "unit");
-  run("cell", "build");
+  const built = json("cell", "build", "--json");
+  assert.equal(built.pageLoad.mounts, 1);
+  assert.equal(built.pageLoad.inlineBytes, fs.statSync(join(root, ".fgc/build", built.cells[0].artifact.file)).size);
   assert(fs.existsSync(join(root, ".fgc/build/manifest.json")));
+  const dir = join(root, ".fgc");
+  assert.match(read(join(dir, "skills/using-forguncy-react/references/page-load-performance.md")), /pageLoad/);
+  fs.writeFileSync(join(dir, "unit.jsx"), "export function App(){ return <div/> }");
+  fs.writeFileSync(join(dir, "fgc.build.json"), JSON.stringify({
+    schema: 1,
+    targets: { unit: { kind: "source", entry: "unit.jsx" } },
+    extensions: { views: { global: "DemoViews", version: "1.0.0", pages: { List: "unit" } } },
+  }));
+  const candidate = json("extension", "build", "--library", "views");
+  assert.equal(candidate.implementations, 1);
+  assert.ok(fs.existsSync(join(dir, candidate.artifact.file)));
+  assert.ok(candidate.adapters[0].artifact.bytes < json("cell", "build", "--json").pageLoad.inlineBytes);
+  // Exercise the actual template shipped in specialists.json with the CLI's esbuild.
+  run("extension", "init", "--library", "preview");
+  const template = join(dir, "extensions/preview");
+  const modules = join(template, "node_modules");
+  fs.mkdirSync(modules);
+  const esbuild = createRequire(join(pkg, "package.json")).resolve("esbuild/package.json");
+  fs.symlinkSync(resolve(esbuild, ".."), join(modules, "esbuild"), "junction");
+  fs.appendFileSync(join(template, "src/Navigation.tsx"), "\nglobalThis.visited++;\n");
+  execFileSync(process.execPath, ["build.mjs"], { cwd: template });
+  const host = { visited: 0, React: { createElement: (type, props) => ({ type, props }) } };
+  runInNewContext(read(join(template, "dist/bundle.js")), host);
+  const pages = host[JSON.parse(read(join(template, "page-runtime.json"))).globalName];
+  assert.throws(() => pages.render("unknown", {}), /Unknown page/);
+  assert.equal(pages.render("list", { id: 2 }).props.id, 2);
+  assert.equal(host.visited, 0);
+  pages.render("navigation", {});
+  pages.render("navigation", {});
+  assert.equal(host.visited, 1);
   const legacy = join(root, "old");
   const cell = join(legacy, ".fgc-cell");
   invoke("fgc-cell", "init", "--project", cell);

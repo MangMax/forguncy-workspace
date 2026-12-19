@@ -268,7 +268,7 @@ try {
       await cp(join(middleware, file), join(staging, "middleware-project", file), { recursive: true });
     }
     await writeFile(join(staging, "middleware-project/package.json"), JSON.stringify({ type: "module", version }));
-    for (const file of ["cli.mjs", "workspace.mjs", "src/route.mjs", "src/batch.mjs", "src/targets.mjs", "src/managed.mjs", "extension.mjs", "SKILL.md", "package.json"]) {
+    for (const file of ["cli.mjs", "workspace.mjs", "src/route.mjs", "src/batch.mjs", "src/targets.mjs", "src/managed.mjs", "src/pages.mjs", "extension.mjs", "SKILL.md", "package.json"]) {
       await cp(join(packageRoot, "fgc-cli", file), join(staging, "fgc-cli", file));
     }
     await cp(join(packageRoot, "fgc-cli/README.md"), join(staging, "README.md"));

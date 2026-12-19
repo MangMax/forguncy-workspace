@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { hasBatch, definitions } from "./src/batch.mjs";
-import { managed } from "./src/managed.mjs";
+import { hasBatch, definitions, context } from "./src/batch.mjs";
+import { managed, pageAsset } from "./src/managed.mjs";
 import { cellUrl, json, safe } from "./workspace.mjs";
 
 export async function extension(ws, action, args, cell) {
@@ -40,9 +40,14 @@ export async function extension(ws, action, args, cell) {
     }
     return { dir, install: "npm install --prefix " + dir };
   }
-  const declared = hasBatch(ws.cell) && definitions(ws.cell).extensions?.[id];
+  const batch = hasBatch(ws.cell) && definitions(ws.cell);
+  const declared = batch?.extensions?.[id];
   if (action === "build") {
     if (declared || o.candidate || !fs.existsSync(spec)) {
+      if (declared && Object.hasOwn(declared, "pages") && !o.candidate) {
+        const ctx = await context(ws.cell, batch);
+        return managed(ws.cell, pageAsset(ctx, id), undefined, ctx);
+      }
       const asset = readExtensionAssets(ws.cell).find((row) => row.libraryId === id);
       if (asset?.ownership !== "managed") throw Error("No managed extension " + id);
       return managed(ws.cell, asset, o.candidate);

@@ -13,7 +13,9 @@ if (!names.length || names.some(name => !/^[A-Za-z][A-Za-z0-9_]*$/.test(name))) 
 // are evaluated on first render, once the host has loaded the Cell's libraries.
 const result = await build({
   stdin: {
-    contents: names.map(name => "export { App as " + name + " } from " + JSON.stringify(entries[name])).join("\n"),
+    // Static require calls let esbuild share code without evaluating sibling
+    // pages (and their extension dependencies) on the first render.
+    contents: names.map((name, i) => "const page" + i + " = () => require('fgc-page:" + i + "').App; export {page" + i + " as " + name + "};").join("\n"),
     resolveDir: process.cwd(),
   },
   format: "iife", globalName: "compiledPages", platform: "browser",
@@ -22,6 +24,12 @@ const result = await build({
   plugins: [{
     name: "host-react",
     setup(builder) {
+      // Named re-exports keep the missing-App check at build time.
+      builder.onResolve({ filter: /^fgc-page:\d+$/ }, ({ path }) => ({ path, namespace: "fgc-page" }));
+      builder.onLoad({ filter: /.*/, namespace: "fgc-page" }, ({ path }) => ({
+        contents: "export { App } from " + JSON.stringify(entries[names[Number(path.split(":")[1])]]),
+        resolveDir: process.cwd(),
+      }));
       builder.onResolve({ filter: /^react(?:-dom)?(?:\/|$)/ }, ({ path }) => {
         if (!["react", "react-dom", "react-dom/client"].includes(path)) {
           return { errors: [{ text: "Unsupported host React subpath: " + path }] };
@@ -46,6 +54,7 @@ const bundle = `(function () {
   }
   let pages, style;
   globalThis[${key}] = Object.freeze({ id: ${JSON.stringify(manifest.id)}, version: ${version}, render(name, props) {
+    if (!${JSON.stringify(names)}.includes(name)) throw new Error("Unknown page: " + name);
     if (!pages) {
       ${js}
       pages = compiledPages;
@@ -55,8 +64,9 @@ const bundle = `(function () {
       style.textContent = ${JSON.stringify(css)};
       document.head.appendChild(style);
     }
-    if (!Object.hasOwn(pages, name)) throw new Error("Unknown page: " + name);
-    return globalThis.React.createElement(pages[name], props);
+    const Page = pages[name]();
+    if (!Page) throw new Error("Missing App export for " + name);
+    return globalThis.React.createElement(Page, props);
   }});
 })();`;
 const declarations = "declare namespace " + manifest.globalName + " { function render(name: " +

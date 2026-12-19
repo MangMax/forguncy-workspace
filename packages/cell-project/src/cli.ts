@@ -47,7 +47,6 @@ import type { CellOverwritePolicy, ForguncySyncPort } from "@forguncy-react-work
 import { FORGUNCY_SYNC_PORT_METHODS } from "@forguncy-react-workspace/mcp-sync";
 
 import {
-  buildProject,
   compileProject,
   formatProjectBuildReport,
   formatProjectSyncPlan,
@@ -57,6 +56,7 @@ import {
   syncProject,
 } from "./index.ts";
 import { restoreExtension } from "./restore-extension.ts";
+import { analyzePageLoad, formatPageLoad } from "./page-load.ts";
 import { recordStaticAsset, planStaticAssets, deployStaticAsset } from "./static-assets.ts";
 import { formatStaticAsset } from "./static-preflight.ts";
 import { designerPathIdentity } from "./designer-path.ts";
@@ -357,12 +357,20 @@ async function runDesignerInspect(options: ParsedArguments["options"]): Promise<
 async function runBuild(options: ParsedArguments["options"]): Promise<number> {
   const root = resolve(requireValueProject(options));
   const out = typeof options.out === "string" ? options.out : undefined;
-  const report = await buildProject({ root, ...(out === undefined ? {} : { outDir: out }) });
+  const { build, report } = await compileProject({ root, write: true, ...(out === undefined ? {} : { outDir: out }) });
+  const pageLoad = analyzePageLoad(build.cells.flatMap((cell, index) => {
+    if (cell.outcome.status !== "compiled") return [];
+    return [{
+      id: cell.cellId,
+      bytes: Buffer.byteLength(cell.outcome.artifact.code),
+      implementation: report.cells[index]?.artifact?.fingerprint,
+    }];
+  }));
 
   if (options.json === true) {
-    printJson({ command: "build", ...report });
+    printJson({ command: "build", ...report, pageLoad });
   } else {
-    process.stdout.write(`${formatProjectBuildReport(report)}\n`);
+    process.stdout.write(`${formatProjectBuildReport(report)}\n${formatPageLoad(pageLoad)}\n`);
   }
 
   const rejected = report.cells.filter(cell => cell.status === "rejected");

@@ -112,7 +112,7 @@ function externalCode(ctx, ref) {
   check(identifier(ref.member), "Invalid member");
   return "export const " + ref.member + "=" + expr + "." + ref.member;
 }
-function profile(spec, item) {
+export function profile(spec, item) {
   const base = item.profile ? spec.profiles?.[item.profile] : {};
   check(plain(base), "Unknown profile " + item.profile);
   return {
@@ -345,14 +345,27 @@ export function extensionEntry(ctx, item) {
   );
   return { code, frontendLibraries };
 }
-export async function renderCell(ctx, item) {
+export async function renderCell(ctx, item, onCompiled) {
   if (item.kind === "extension") {
     const { code, frontendLibraries } = extensionEntry(ctx, item);
     return { ...storeBytes(ctx.root, code, ".js"), frontendLibraries, inline: [], workspace: [] };
   }
-  const { js, css, member, refs, inline, workspace } = await compile(ctx, item);
+  const compiled = await compile(ctx, item);
+  const { js, css, member, refs, inline, workspace } = compiled;
+  onCompiled?.(sha(JSON.stringify([js, css, member])));
   const options = profile(ctx.spec, item);
-  const props = JSON.stringify(options.props ?? {});
+  const code = await cellCode(compiled, JSON.stringify(options.props ?? {}));
+  const cap = options.maxBytes ?? 131072;
+  check(
+    Number.isSafeInteger(cap) && cap > 0 && Buffer.byteLength(code) <= cap,
+    "Cell exceeds byte budget " + cap + " (" + Buffer.byteLength(code) + ")",
+  );
+  return { ...storeBytes(ctx.root, code, ".js"), frontendLibraries: refs, inline, workspace };
+}
+
+// The same component runs in a Cell or a precompiled factory. State and style
+// cleanup belong to each mount, even when the component definition is shared.
+export async function cellCode({ js, css, member }, props, define = {}) {
   const style = css
     ? 'React.useLayoutEffect(()=>{const id="fgc-' +
       sha(css).slice(0, 20) +
@@ -374,6 +387,7 @@ export async function renderCell(ctx, item) {
     await (
       await import("esbuild")
     ).transform(body, {
+      define,
       target: "es2020",
       charset: "utf8",
       supported: { "template-literal": false },
@@ -388,10 +402,5 @@ export async function renderCell(ctx, item) {
     );
   check(!unsafe, "Unsafe or unresolved inline code " + unsafe?.[0]);
   new Script(code);
-  const cap = options.maxBytes ?? 131072;
-  check(
-    Number.isSafeInteger(cap) && cap > 0 && Buffer.byteLength(code) <= cap,
-    "Cell exceeds byte budget " + cap + " (" + Buffer.byteLength(code) + ")",
-  );
-  return { ...storeBytes(ctx.root, code, ".js"), frontendLibraries: refs, inline, workspace };
+  return code;
 }
