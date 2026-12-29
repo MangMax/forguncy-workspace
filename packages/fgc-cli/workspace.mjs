@@ -79,12 +79,6 @@ async function guides() {
       add("skills/" + relative(directory, full).split(sep).join("/"), fs.readFileSync(full));
     }
   }
-  add(
-    "skills/host/GUIDE.md",
-    Buffer.from(
-      "# 活字格宿主\n先只读确认工程全路径、未保存状态和原有权限。原生页面、母版、命令、数据、权限由活字格管理。用 api.app.getProjectSaveStatus 核实唯一目标。修改前确认范围，保存后回读，运行时另验。按需读取 ../using-forguncy-react/references/designer-target-and-baseline.md 及 permissions-and-delivery.md。\n",
-    ),
-  );
   return result;
 }
 function store(root, key, data, expected = null) {

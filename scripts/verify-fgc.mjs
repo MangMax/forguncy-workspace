@@ -53,6 +53,8 @@ try {
   for (const [request, expected] of [
     ["新增一个单元格并选择依赖", ["cell"]],
     ["优化页面加载速度", ["cell", "extension"]],
+    ["展开后收起仍重复请求", ["cell", "host"]],
+    ["慢查询和执行计划", ["host"]],
     ["构建前端扩展", ["extension"]],
     ["检查中间件部署", ["middleware"]],
     ["核对母版权限", ["host"]],
@@ -67,6 +69,9 @@ try {
   assert(fs.existsSync(join(root, ".fgc/build/manifest.json")));
   const dir = join(root, ".fgc");
   assert.match(read(join(dir, "skills/using-forguncy-react/references/page-load-performance.md")), /pageLoad/);
+  assert.match(read(join(dir, "skills/host/GUIDE.md")), /references\/query-performance\.md/);
+  assert.match(read(join(dir, "skills/host/references/query-performance.md")), /执行计划/);
+  assert.match(read(join(dir, "skills/using-forguncy-react/references/region-requests.md")), /收起/);
   fs.writeFileSync(join(dir, "unit.jsx"), "export function App(){ return <div/> }");
   fs.writeFileSync(join(dir, "fgc.build.json"), JSON.stringify({
     schema: 1,
