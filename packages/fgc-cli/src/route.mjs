@@ -22,6 +22,12 @@ export function route(text, files = [], project = false) {
     add("cell", "using-forguncy-react");
     add("extension", "forguncy-frontend-library");
   }
+  const regionRead =
+    /区域加载|分区加载|按需(加载|读取|查询)|重复(请求|加载|查询)|请求(优化|过多|太多|很慢)|假分页|服务端分页|全量(重载|刷新|加载)|(?:展开|收起|折叠|切换|翻页).{0,15}(重查|请求|刷新|重载|加载|统计)|duplicate requests?|server.side pagination/.test(input);
+  const queryCost =
+    /慢查询|查询(慢|耗时|性能|优化)|数据库.{0,10}(慢|性能|优化)|(?:sql|存储过程|服务端命令).{0,12}(慢|性能|耗时|优化)|执行计划|slow quer(?:y|ies)|query plan/.test(input);
+  if (evidence && regionRead) add("cell", "using-forguncy-react");
+  if (evidence && (regionRead || queryCost)) add("host", "host");
   if (
     (/reactcelltype|fgc-cell|\.fgc-cell|单元格|格子|\bcell\b/.test(input) &&
       (evidence || /reactcelltype|fgc-cell/.test(input))) ||
